@@ -2,8 +2,8 @@
 
 How to take the PC port of *Super Smash Bros. Melee* (GameCube, 2001) —
 [`999sian/melee-pc`](https://github.com/999sian/melee-pc), on top of
-[doldecomp](https://github.com/doldecomp/melee)'s decompilation — and run it **on an Xbox Series X in
-Developer Mode**, as a UWP package you build and sign yourself.
+[doldecomp](https://github.com/doldecomp/melee)'s decompilation — and run it **on an Xbox Series X or
+Series S in Developer Mode**, as a UWP package you build and sign yourself.
 
 *(Español: [README.es.md](README.es.md))*
 
@@ -12,13 +12,13 @@ controller**, and runs at **59.86 FPS on average** (measured over a four-minute 
 
 ## Which console this was tested on
 
-**An Xbox Series X**, in Developer Mode. Both of the consoles this was built and tested on are Series X,
-so that is the only hardware anything claimed here covers.
+**An Xbox Series X and an Xbox Series S**, both in Developer Mode.
 
-**A Series S has never been tried — not once.** It is a different machine: less memory available to a
-game and a weaker GPU. This may work on one, it may run slower, or it may not start at all; nothing here
-has been measured on it. If you run it on a Series S, what you get is not what this README reports, and
-none of the numbers here are a promise about that console.
+- **Series X** — where it was built and measured. Any figure here that does not name a console comes
+  from this one.
+- **Series S** — played with a controller in December 2026, and **it runs well**: the same package, with
+  nothing changed for this console. Over a session of four and a half minutes, the game's own log gives
+  **59.8 FPS** on average, leaving out the start-up.
 
 ## What makes this port unusual: two compilers
 

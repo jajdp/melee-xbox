@@ -5,6 +5,15 @@ All notable changes to this repository. Dates are `YYYY-MM-DD`.
 The versions here are **the repository's**, not the package's. The package version is whatever you
 pass to the packer, and it has to go up on every package you install.
 
+## [1.0.4] — 2026-12-26
+
+### Changed
+
+- **It has now been played on an Xbox Series S, and it runs well.** The README used to say that console
+  had never been tried, because it had not. It is the same package as on the Series X, with nothing
+  changed for it. Over a session of four and a half minutes, the game's own log gives 59.8 FPS on
+  average, leaving out the start-up. The recipe and the tools are the same as in 1.0.3.
+
 ## [1.0.3] — 2026-11-03
 
 ### Changed
@@ -26,7 +35,7 @@ pass to the packer, and it has to go up on every package you install.
 ### Changed
 
 - **The comments no longer name the author's own console.** Several of them said measurements were
-  taken on "la xbox series cuarto" — a machine name that means nothing to anyone else and should never
+  taken on a console called by its private name, which means nothing to anyone else and should never
   have left the private project. They now say "an Xbox Series X", which is the fact that matters. Only
   comments changed; every number and every date is the same.
 - **The README now says which console this was tested on, and which one it was not.** Everything here
