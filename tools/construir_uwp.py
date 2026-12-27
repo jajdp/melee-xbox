@@ -2,7 +2,7 @@
 """Construye melee-pc (Super Smash Bros. Melee) para UWP / Xbox Series.
 
 Reparto de compiladores, el mismo que usa el autor fuera de Windows x86-64:
-  * GCC (MinGW UCRT64 de C:\\msys64-dkr) para el C: el código del juego describe los datos del
+  * GCC (el de MSYS2 UCRT64) para el C: el código del juego describe los datos del
     disco con scalar_storage_order("big-endian"), que solo implementa GCC. MinGW ya emite COFF
     con el ABI de llamadas de Microsoft, así que lld lo enlaza junto a lo de clang.
   * clang de llvm-mingw con ABI de MSVC (--target=x86_64-pc-windows-msvc) y WINAPI_FAMILY_APP
@@ -10,11 +10,15 @@ Reparto de compiladores, el mismo que usa el autor fuera de Windows x86-64:
   * ld.lld en modo link: /APPCONTAINER, base fija 0x10000000 y sin ASLR (los punteros del disco
     son ranuras de 32 bits; probado en una Xbox Series X el 2026-10-01).
 
-Las órdenes salen del compile_commands.json de la build de escritorio con MSYS2 —la que vive dentro
-del árbol de melee-pc—, que es la lista exacta de unidades de cada objetivo.
+Las órdenes salen del compile_commands.json que deja CMake al configurar melee-pc para el escritorio
+(docs/INSTALL.es.md §2): es la lista exacta de unidades de cada objetivo. Esa build no hace falta
+compilarla.
 
-Uso (desde construir-uwp.bat, que carga el entorno «store» de Visual Studio):
-    py -3.13 construir_uwp.py [--solo gcc|clang|extras] [--objetivos a,b] [--enlazar] [--j N]
+Uso, desde construir-uwp.bat, que carga el entorno «store» de Visual Studio:
+    construir-uwp.bat                        compila todo y enlaza melee.exe
+    construir-uwp.bat --solo gcc|clang|extras   compila solo una parte, y no enlaza
+    construir-uwp.bat --objetivos a,b        compila solo esos objetivos, y no enlaza
+    --forzar  vuelve a compilar lo que ya estaba     --j N  cuántas unidades a la vez
 """
 import json
 import os
@@ -29,41 +33,46 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
-def _entorno(nombre, que):
-    """La ruta de la variable de entorno `nombre`, o un error que dice cual falta."""
-    import os
+def _entorno(nombre, que, dentro=""):
+    """La ruta de la variable de entorno `nombre`, o un error que dice cuál falta.
+
+    `dentro` es algo que tiene que haber en esa carpeta: así una ruta equivocada se dice aquí, y no
+    a mitad de la compilación."""
     v = os.environ.get(nombre)
     if not v:
-        raise SystemExit('falta la variable de entorno %s (%s). docs/INSTALL.es.md §2.'
+        raise SystemExit('falta la variable de entorno %s (%s). docs/INSTALL.es.md §1.'
                          % (nombre, que))
-    if not Path(v).exists():
-        raise SystemExit('%s apunta a algo que no existe: %s' % (nombre, v))
+    if not Path(v, dentro).exists():
+        raise SystemExit('%s apunta a algo que no es %s: no existe %s'
+                         % (nombre, que, Path(v, dentro)))
     return Path(v)
 
+
 # --- herramientas ------------------------------------------------------------------------------
-MKW = _entorno('MELEE_TOOLKIT', 'el llvm-mingw con clang y ld.lld')
-TOOLKIT = MKW / r"pc\WiiCompiled\Install\Toolkit\llvm-mingw\bin"
+TOOLKIT = _entorno('MELEE_TOOLKIT', 'la carpeta bin de llvm-mingw', 'ld.lld.exe')
 CLANG = TOOLKIT / "clang.exe"
 CLANGXX = TOOLKIT / "clang++.exe"
 LLD = TOOLKIT / "ld.lld.exe"
 LLVM_LIB = TOOLKIT / "llvm-lib.exe"
-RESOURCE_DIR = TOOLKIT.parent / "lib" / "clang" / "22"
-DEPS_MKW = MKW / r"pc\WiiCompiled\Install\BuildWorkspace\Dependencies"
+# Las cabeceras propias de clang, en lib\\clang\\<versión>: se busca, no se fija.
+RESOURCE_DIR = max((TOOLKIT.parent / "lib" / "clang").iterdir(), key=lambda d: int(re.match(r"\d*", d.name)[0] or 0))
 
-MSYS = _entorno('MELEE_MSYS', 'el MSYS2 UCRT64 con GCC y ninja')
+DEPS = _entorno('MELEE_DEPS', 'la carpeta con sqlite3, xxhash y zstd', r'sqlite3\sqlite3.c')
+
+MSYS = _entorno('MELEE_MSYS', 'la carpeta ucrt64 de MSYS2, con GCC', r'bin\gcc.exe')
 GCC = MSYS / "bin" / "gcc.exe"
-LIBGCC = MSYS / r"lib\gcc\x86_64-w64-mingw32\16.2.0\libgcc.a"
 
-UWPDEP = MKW / r"xbox\uwp-dep\x64"          # Dawn, nod, libpng, zlib, libuwp (SternXD)
-UWPSDL = MKW / r"xbox\uwp-dep-sdl\x64"      # SDL3 3.4.8 de verdad para UWP (commit ae39aa0)
+# Dawn, SDL3, nod, libpng, zlib y libuwp compilados para UWP. El commit importa: docs/INSTALL.es.md §1.
+UWPDEP = _entorno('MELEE_UWP_DEP', 'la copia de uwp-dep', r'x64\lib\webgpu_dawn.lib') / "x64"
 
-SRC = _entorno('MELEE_SRC', 'el arbol de melee-pc')
+SRC = _entorno('MELEE_SRC', 'el árbol de melee-pc', 'CMakeLists.txt')
 BMW = SRC / "build-mingw"
 OUT = SRC / "build-uwp"
 OBJ = OUT / "obj"
 LIBS = OUT / "lib"
-TRABAJO = _entorno('MELEE_TRABAJO', 'una carpeta de trabajo para los objetos')
-UWP_SRC = TRABAJO / "uwp"                   # fuentes propias del port (entrada, compatibilidad)
+TRABAJO = _entorno('MELEE_TRABAJO', 'una carpeta de trabajo')
+REGISTROS = TRABAJO / "registros"
+UWP_SRC = Path(__file__).resolve().parent.parent / "src" / "uwp"   # las fuentes propias del port
 TARGET = "x86_64-pc-windows-msvc"
 
 # --- qué entra en melee.exe (sacado de LINK_LIBRARIES de build.ninja) -------------------------
@@ -84,7 +93,7 @@ GCC_OBJETIVOS = {"melee_game", "aurora_mtx"}   # y además los .c del propio eje
 # sin hacer, en silencio.
 _DEPS = (SRC / "build-mingw" / "_deps").as_posix()
 SUSTITUIR_INC = {
-    "%s/sdl3_prebuilt-src/include" % _DEPS: str(UWPSDL / "include"),
+    "%s/sdl3_prebuilt-src/include" % _DEPS: str(UWPDEP / "include"),
     "%s/dawn_prebuilt-src/include" % _DEPS: str(UWPDEP / "include"),
     "%s/nod_prebuilt-src/include" % _DEPS: str(UWPDEP / "include"),
 }
@@ -103,13 +112,10 @@ DEFS_UWP_CLANG = [
     "-D_CRT_SECURE_NO_WARNINGS", "-D_CRT_NONSTDC_NO_WARNINGS", "-DNOMINMAX",
 ]
 INC_EXTRA_CLANG = [
-    "-I", str(DEPS_MKW / "zstd" / "lib"),
-    "-I", str(DEPS_MKW / "xxhash"),
-    "-I", str(DEPS_MKW / "sqlite3"),
+    "-I", str(DEPS / "zstd" / "lib"),
+    "-I", str(DEPS / "xxhash"),
+    "-I", str(DEPS / "sqlite3"),
     "-I", str(UWPDEP / "include"),
-]
-INC_EXTRA_GCC = [
-    "-I", str(UWP_SRC / "include"),
 ]
 # GCC compila sin WINAPI_FAMILY, así que las cabeceras de SDL3 eligen _beginthreadex para
 # SDL_CreateThread, y el SDL3 de UWP lo rechaza («not supported on this platform»).
@@ -191,7 +197,7 @@ def traduce_gcc(e, salida):
             continue
         argv.append(t)
         i += 1
-    argv += DEFS_COMUNES + DEFS_GCC_UWP + INC_EXTRA_GCC
+    argv += DEFS_COMUNES + DEFS_GCC_UWP
     argv += ["-fdiagnostics-color=never", "-c", e["file"], "-o", str(salida)]
     return argv
 
@@ -210,7 +216,7 @@ def traduce_clang(e, salida):
     es_cxx = Path(fuente).suffix.lower() in (".cpp", ".cc", ".cxx")
     argv = [str(CLANGXX if es_cxx else CLANG), f"--target={TARGET}", "-fms-runtime-lib=dll",
             "-fms-compatibility-version=19.44", "-gcodeview", "-g1", "-w",
-            "-I", str(UWP_SRC / "include")]   # cabeceras sustitutas del port: las primeras
+            "-I", str(UWP_SRC / "include")]   # cabeceras del port, solo para clang: las primeras
     i = 1
     while i < len(toks):
         t = toks[i]
@@ -268,11 +274,11 @@ def extras():
     base_c = ["-O2", "-DNDEBUG", "-std=gnu11"]
     base_cxx = ["-O2", "-DNDEBUG", "-std=gnu++20"]
     lista = []
-    sq = DEPS_MKW / "sqlite3" / "sqlite3.c"
+    sq = DEPS / "sqlite3" / "sqlite3.c"
     lista.append(("sqlite3", str(sq), base_c + ["-DSQLITE_OS_WINRT=1", "-DSQLITE_THREADSAFE=1",
                                                   "-DSQLITE_OMIT_LOAD_EXTENSION=1"], "clang"))
-    lista.append(("xxhash", str(DEPS_MKW / "xxhash" / "xxhash.c"), base_c, "clang"))
-    zstd = DEPS_MKW / "zstd" / "lib"
+    lista.append(("xxhash", str(DEPS / "xxhash" / "xxhash.c"), base_c, "clang"))
+    zstd = DEPS / "zstd" / "lib"
     for sub in ("common", "compress", "decompress"):
         for f in sorted((zstd / sub).glob("*.c")):
             lista.append(("zstd", str(f), base_c + ["-DZSTD_DISABLE_ASM=1", "-DZSTD_MULTITHREAD=0"],
@@ -295,7 +301,7 @@ def traduce_extra(objetivo, fuente, banderas, salida):
 # --- compilación ----------------------------------------------------------------------------------
 def nombre_obj(objetivo, fuente):
     f = normaliza(fuente)
-    for raiz in (normaliza(BMW) + "/", normaliza(SRC) + "/", normaliza(DEPS_MKW) + "/",
+    for raiz in (normaliza(BMW) + "/", normaliza(SRC) + "/", normaliza(DEPS) + "/",
                  normaliza(UWP_SRC) + "/"):
         if f.startswith(raiz):
             f = f[len(raiz):]
@@ -320,10 +326,15 @@ def main():
     filtro = None
     if "--objetivos" in args:
         filtro = set(args[args.index("--objetivos") + 1].split(","))
-    jobs = 16
+    jobs = os.cpu_count() or 8
     if "--j" in args:
         jobs = int(args[args.index("--j") + 1])
 
+    if not (BMW / "compile_commands.json").is_file():
+        print(f"ERROR: no existe {BMW / 'compile_commands.json'}: falta configurar melee-pc con CMake "
+              "(docs/INSTALL.es.md §2).")
+        return 2
+    REGISTROS.mkdir(parents=True, exist_ok=True)
     porobj = carga_compdb()
     absl = sorted(t for t in porobj if t.startswith("absl_"))
     trabajos = []   # (objetivo, fuente, argv, salida, compilador)
@@ -384,7 +395,7 @@ def main():
     mal = [r for r in resultados if r[2] != 0]
     print(f"=== compilación: {len(ok)} bien ({sum(1 for r in ok if r[6])} ya estaban), "
           f"{len(mal)} mal  ({time.time()-t0:.0f} s) ===")
-    errores = TRABAJO / "registros" / "errores-uwp.txt"
+    errores = REGISTROS / "errores-uwp.txt"
     if mal:
         texto = []
         for r in mal:
@@ -408,9 +419,11 @@ def main():
     for r in ok:
         porlib[r[0]].append(str(r[4]))
     (OUT / "objetos.json").write_text(json.dumps(porlib, indent=1), encoding="utf-8")
-    if "--enlazar" in args:
-        return enlaza(porlib)
-    return 0 if not mal else 1
+    if mal:
+        return 1
+    if solo or filtro:
+        return 0          # con una parte de las unidades no hay ejecutable que enlazar
+    return enlaza(porlib)
 
 
 def archiva(objetivo, objs):
@@ -423,6 +436,13 @@ def archiva(objetivo, objs):
     if r.returncode != 0:
         print(f"  llvm-lib {objetivo}: {r.stdout}{r.stderr}")
     return lib
+
+
+def libgcc():
+    """La biblioteca de ayuda de GCC, preguntándole a él dónde la tiene."""
+    r = subprocess.run([str(GCC), "-print-libgcc-file-name"], capture_output=True, text=True,
+                       env=env_gcc(), check=True)
+    return Path(r.stdout.strip())
 
 
 def enlaza(porlib):
@@ -440,12 +460,12 @@ def enlaza(porlib):
     for d in os.environ.get("LIB", "").split(";"):
         if d.strip():
             argv.append(f"/libpath:{d.strip()}")
-    argv += [f"/libpath:{UWPDEP / 'lib'}", f"/libpath:{UWPSDL / 'lib'}"]
+    argv += [f"/libpath:{UWPDEP / 'lib'}"]
     rsp = OUT / "melee.rsp"
     rsp.write_text("\n".join(f'"{o}"' for o in objs_exe + [str(l) for l in libs]), encoding="utf-8")
     argv.append(f"@{rsp}")
-    argv += [str(LIBGCC),
-             str(UWPSDL / "lib" / "SDL3.lib"), "webgpu_dawn.lib", "nod.lib", "libpng16.lib",
+    argv += [str(libgcc()),
+             "SDL3.lib", "webgpu_dawn.lib", "nod.lib", "libpng16.lib",
              "libuwp.lib",          # zlib: ya va dentro de nod.lib (staticlib de Rust)
              "WindowsApp.lib", "bcrypt.lib", "ws2_32.lib", "iphlpapi.lib", "dxgi.lib",
              "runtimeobject.lib", "ntdll.lib",
@@ -453,7 +473,7 @@ def enlaza(porlib):
              "legacy_stdio_definitions.lib"]
     r = subprocess.run(argv, capture_output=True, text=True, errors="replace")
     salida = (r.stdout or "") + (r.stderr or "")
-    (TRABAJO / "registros" / "enlace-uwp.txt").write_text(salida, encoding="utf-8")
+    (REGISTROS / "enlace-uwp.txt").write_text(salida, encoding="utf-8")
     if r.returncode == 0:
         print(f"  ENLAZA: {exe} ({exe.stat().st_size / 1048576:.1f} MB)")
         return 0

@@ -5,6 +5,42 @@ All notable changes to this repository. Dates are `YYYY-MM-DD`.
 The versions here are **the repository's**, not the package's. The package version is whatever you
 pass to the packer, and it has to go up on every package you install.
 
+## [1.1.0] — 2026-12-26
+
+### Added
+
+- **The shaders are ready in a little over a minute, and stay that way.** On a Series S it took 252 seconds, and it took them
+  again whenever the console updated itself: the cache was saved under a key that carries the version of the system. Now
+  the key does not depend on the console, and five threads do the work instead of four. 73 seconds on a Series S and 71.5 on
+  a Series X. The very first start still takes minutes, unless the shaders travel in the package.
+- **`tools/semilla_dawn.py`** makes the file that puts them in the package, out of the cache of your own console.
+  `docs/INSTALL.md` section 8 explains it.
+- The game's log says when the shaders are ready: `Known pipelines ready 73.0 s after start`.
+- The packer makes in a plain colour whichever tile is missing, takes the publisher from your certificate, and leaves
+  `Microsoft.VCLibs` next to the package.
+
+### Changed
+
+- **`docs/INSTALL.md` is written again, and it can be followed to the end.** It has the command that downloads each thing,
+  with its version, how to know it is there, and what each error means. It was followed from an empty folder: the README
+  says what came out.
+- **The PC version no longer has to be compiled first.** Configuring it with CMake is enough, and that takes a minute.
+- **No file of `melee-pc` is changed any more.** Two had to be edited by hand. Now a header of ours and a stand-in take care
+  of it.
+- The parts of the disc are always called `melee.rvz.parte1` and so on, whatever your disc is called.
+
+### Fixed
+
+- **`construir-uwp.bat` could not work outside the author's machine.** It looked for its own sources in the working
+  folder, where nothing had put them, and had the version of clang and a folder of GCC written in. It finds all that by
+  itself now, checks every folder before starting, and says which one is wrong.
+- The commands in the README called the packer with options it did not have.
+- The credits left out `melee-pc`, which is what runs here, and SternXD, who updated the SDL3 this uses.
+
+### Removed
+
+- `tools/gpu_uwp.py` and `tools/system_info_uwp.py`: they repeated two of the changes the patch already makes.
+
 ## [1.0.4] — 2026-12-26
 
 ### Changed

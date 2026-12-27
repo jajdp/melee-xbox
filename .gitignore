@@ -24,6 +24,13 @@ build/
 build-*/
 layout/
 objetos/
+salida/
+registros/
+
+# compiled shaders: tools/semilla_dawn.py makes them out of your console's cache
+*.db
+*.db-wal
+*.db-shm
 
 # signing certificates: yours is yours
 *.pfx

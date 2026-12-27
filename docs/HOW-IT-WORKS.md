@@ -5,8 +5,8 @@
 ## The real obstacle: the compiler
 
 The game's code describes the disc's data with `scalar_storage_order("big-endian")`, a GCC extension
-**no other compiler implements**. And the UWP ports in this catalogue are built with clang and the
-MSVC ABI, because that is what the "store" CRT and the App Container linker understand.
+**no other compiler implements**. And a UWP app is built with the MSVC ABI, with clang or with Microsoft's
+compiler, because that is what the "store" CRT and the App Container linker understand.
 
 For months that closed the road. The way out was not choosing: it was **using both compilers at
 once**, each on what it can do.
@@ -16,8 +16,8 @@ once**, each on what it can do.
 | **GCC** (MSYS2 UCRT64) | The game's C, Aurora's matrix maths and the executable's `.c` files | 1 048 |
 | **clang** (llvm-mingw, `--target=x86_64-pc-windows-msvc`, `WINAPI_FAMILY_APP`) | All the C++ (Aurora, RmlUi, abseil, imgui, fmt), freetype, sqlite3, xxhash, zstd and the UWP layer | 555 |
 
-`tools/construir_uwp.py` walks the desktop build's `compile_commands.json` and translates each
-command to one of the two. It then archives one `.lib` per target — 226 — and links with
+`tools/construir_uwp.py` walks the `compile_commands.json` that CMake writes when it configures the desktop
+version — which never has to be compiled — and translates each command to one of the two. It then archives one `.lib` per target — 226 — and links with
 `ld.lld -flavor link` in `/appcontainer` mode.
 
 **And the link has odd conditions**, which belong to the game and not to the port: a fixed base of
@@ -37,9 +37,9 @@ What came up at link time, in the order it came up:
 | zlib twice | `nod.lib` is a Rust library that already carries it: drop `z.lib` |
 | 13 unresolved MinGW symbols | What GCC's objects ask of MinGW's CRT and the "store" one does not have: `__mingw_vfprintf` and friends, `sincos`, `gettimeofday`, winpthreads' mutexes and `pthread_once`. They are in `src/uwp/compat_mingw.c`, along with a stand-in for `GetUserProfileDirectoryW`, which does not exist in UWP |
 | The executable imported `WINHTTP.dll` | From the updater. In an App Container that DLL will not load: the updater is replaced by an empty one |
-| Seven clang errors | The five Aurora changes below, plus Windows' `ftsystem.c` (it uses `CreateFileA`: the generic one is used instead) and freetype's configuration (no bzip2) |
+| Seven clang errors | Five of the Aurora changes below, plus Windows' `ftsystem.c` (it uses `CreateFileA`: the generic one is used instead) and freetype's configuration, which `src/uwp/include/freetype/config/ftoption.h` sets: no bzip2, and the zlib that is already there |
 
-## The six Aurora changes
+## The eight Aurora changes
 
 They ship as an applicable patch, because Aurora is MIT:
 
@@ -51,19 +51,60 @@ They ship as an applicable patch, because Aurora is MIT:
 | `lib/webgpu/gpu.cpp` | UWP's Dawn is older: no `DawnNative.h`, only the instance toggles, and caching through `loadDataFunction`/`storeDataFunction` |
 | `lib/input.cpp` | `SDL_Init` with `SDL_INIT_HAPTIC` **fails** on that SDL and the game died with FATAL: only joystick and gamepad are started |
 | `lib/io.cpp` | UWP SDL3's `SDL_CreateDirectory` **does not create intermediate folders**, and the memory card lives in `<user>\USA\Card A`. Result: "There is no Memory Card in Slot A". In UWP, `std::filesystem::create_directories` |
+| `lib/webgpu/gpu_cache.cpp` | The compiled shaders are saved under a key that does not depend on the console, and they can travel in the package: [below](#the-shaders-and-what-can-be-saved-of-them) |
+| `lib/gfx/pipeline_cache.cpp` | Five threads prepare them, and the log says when they are done |
 
-## `melee-pc`'s two changes, described
+## `melee-pc`, untouched
 
-That project publishes no license, so its code is not here
-([`NOTICE.md`](../NOTICE.md)). They are small:
+That project publishes no license, so its code is not here ([`NOTICE.md`](../NOTICE.md)), and **the recipe does not
+change any of its files**. Two of them do not build for UWP as they are, and both are solved from outside:
 
-- **`src/pc/file_cache.cpp`**: the `#include <unistd.h>` has to be excluded when building with the
-  MSVC ABI — only `sysconf` was used from it — and `S_ISDIR` and `S_ISREG` have to be defined, which
-  MSVC's `sys/stat.h` does not provide, from `_S_IFMT`, `_S_IFDIR` and `_S_IFREG`.
-- **`src/pc/updater.cpp`**: the function that opens a browser uses `ShellExecuteA`, which is
-  desktop-only. It is excluded with an `#if` in the UWP build, and the whole updater is replaced by
-  `src/uwp/updater_uwp.cpp`, an empty API. Without that, the executable imports `WINHTTP.dll` and
-  will not load on the console.
+- **`src/pc/file_cache.cpp`** includes `unistd.h`, which the MSVC ABI does not have. `src/uwp/include/unistd.h` is one of
+  ours, with the only two things that file misses: `S_ISDIR` and `S_ISREG`. Only clang sees that folder; GCC has its own,
+  and needs it.
+- **`src/pc/updater.cpp`** downloads with `WINHTTP.dll` and opens the browser with `ShellExecuteA`, and a packaged app has
+  neither: with that DLL among its imports, the executable does not load on the console. It is not compiled.
+  `src/uwp/updater_uwp.cpp` takes its place, an API that does nothing.
+
+## The shaders, and what can be saved of them
+
+The game knows in advance 6,021 shader configurations, and prepares them in the background while you are in the menus.
+Each one goes through three steps:
+
+| Step | What it does | Can it be saved? |
+|---|---|---|
+| 1. Translate | Dawn turns Aurora's code (WGSL) into HLSL | Yes, together with step 2, in `dawn_cache.db` |
+| 2. Compile | FXC, the Windows compiler, turns that into DXBC | Yes |
+| 3. Create | The console's driver makes the pipeline out of the DXBC | **Not on an Xbox** |
+
+The first two are the expensive ones: on a Series X with seven threads, 230 seconds with nothing saved and 71 with
+everything saved.
+
+**Why what was saved was not used.** Dawn puts a digest of the graphics card in every key, and on an Xbox that digest
+carries the version of the system. Every update of the console made the whole cache useless, and two consoles did not
+share a single entry. `gpu_cache.cpp` skips that digest and keeps everything else: the version of Dawn and the whole
+request, with the code, the options and the limits, which is what decides the result.
+
+**They can travel in the package.** Since the key is the same on every console, a cache taken from one works on another.
+If the package carries `initial_dawn_cache.db`, the game reads it first, without ever writing to it.
+`tools/semilla_dawn.py` makes it out of the one on your console ([`INSTALL.md`](INSTALL.md) section 8). It is not here
+because it is compiled out of other people's code.
+
+**Five threads, measured** on a Series X in the middle of a four-CPU match:
+
+| Threads | Ready after | Frames over 33 ms meanwhile, in each run |
+|---|---|---|
+| 4 | 85.5 and 83.4 s | 0 and 0 |
+| **5** | **73.6 and 73.8 s** | **0 and 1** |
+| 6 | 70.8 s | 1 |
+| 7 | 72.8, 72.1 and 72.4 s | 9, 4 and 6 |
+
+**How it ended up**, with the package just installed and the shaders inside it: ready after 73.0 seconds on a Series S, and
+77.9 and 76.7 during two four-CPU matches; the version before took 252. On a Series X, 71.5.
+
+**It does not go any lower.** Saving the finished pipeline would leave it in seconds, but on an Xbox `GetCachedBlob` and
+`CreatePipelineLibrary` bring the graphics driver down (`DXGI_ERROR_DRIVER_INTERNAL_ERROR`). It was tried with a minimal
+app that does nothing else. That is why step 3 is repeated on every start.
 
 ## The port's own UWP layer
 
@@ -80,6 +121,7 @@ That project publishes no license, so its code is not here
     controller` line at all. With the hint, `Added controller 'Xbox One Game Controller'` shows up.
 - **`src/uwp/compat_mingw.c`**: the 13 symbols above.
 - **`src/uwp/updater_uwp.cpp`**: the empty updater.
+- **`src/uwp/include/`**: the two headers only clang sees, `unistd.h` and freetype's `ftoption.h`.
 
 ## Seven packages in one evening
 

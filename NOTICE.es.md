@@ -16,25 +16,24 @@ Aquí no se vende nada, y nada de esto está monetizado.
 ## Qué no distribuye este repositorio
 
 Ni imagen del disco. Ni datos ni recursos del juego. Ni ejecutable compilado. Ni `.msix`. Ni
-partidas ni tarjetas de memoria. Ni mosaicos del paquete (`package/Assets/` está vacía).
+partidas ni tarjetas de memoria. Ni mosaicos del paquete (`package/Assets/` está vacía). Ni sombreadores
+compilados.
 
 **Ni ninguna de las bibliotecas de UWP**: Dawn, SDL3 y `libuwp` son binarios de otros.
 
 ## Qué contiene de trabajo de otros
 
-**Parches contra Aurora.** `patches/aurora-uwp.patch` (seis archivos) y los dos scripts de `tools/`
-modifican [Aurora](https://github.com/encounter/aurora), que es **MIT**, © 2022 Luke Street. La MIT
+**Un parche contra Aurora.** `patches/aurora-uwp.patch` (ocho archivos) modifica
+[Aurora](https://github.com/encounter/aurora), que es **MIT**, © 2022 Luke Street. La MIT
 permite versiones modificadas; este repositorio se publica bajo [esa misma licencia](LICENSE),
 llevando con él el aviso de Aurora.
 
-**Nada de `melee-pc`.** Ese proyecto no publica licencia, así que **aquí no se reproduce ni una
-línea suya**: el diff completo del port tocaba dos de sus archivos, y esos dos bloques se sacaron
-del parche. Lo que hacen está *descrito* en `docs/HOW-IT-WORKS.es.md` —un `unistd.h` que tiene que
-ser condicional, dos macros de `stat` que MSVC no define y un `ShellExecuteA` que en UWP hay que
-quitar—. Eso es una descripción técnica, no su código.
+**Nada de `melee-pc`.** Ese proyecto no publica licencia, así que **aquí no se reproduce ni una línea suya**, y la receta no
+cambia ninguno de sus archivos: lo clonas tú. Lo que necesitan dos de ellos para compilar en UWP se pone desde fuera, con una
+cabecera y un sustituto escritos para esto. Los dos se describen en `docs/HOW-IT-WORKS.es.md`.
 
 **La capa UWP de `src/uwp/`** es propia: la entrada WinRT, un relleno de lo que los objetos de GCC
-piden al CRT de MinGW y el CRT «store» no tiene, y un actualizador vacío.
+piden al CRT de MinGW y el CRT «store» no tiene, dos cabeceras y un actualizador vacío.
 
 **Aquí no hay capturas de pantalla.** Una captura de esto funcionando sería casi toda arte de
 Nintendo.

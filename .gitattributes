@@ -1,9 +1,8 @@
 # Line endings, fixed here so that a clone gives the same bytes on any machine.
 #
-# This matters more than usual: the three files under src/ are copied byte for byte into the game
-# tree, and the patches compare anchors against files whose endings .gitattributes governs on the
-# upstream side too. Leaving it to each machine's core.autocrlf would make "did the recipe
-# reproduce the tree?" depend on who cloned it.
+# This matters more than usual: a patch is applied to somebody else's tree, a .bat with the wrong
+# endings does not run, and "is this the same as what was tested?" should not depend on each
+# machine's core.autocrlf.
 
 *               text=auto eol=lf
 

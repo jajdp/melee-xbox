@@ -1,207 +1,255 @@
-# Building the port and getting it onto the console
+# Install — from an empty folder to the game running on the console
 
 *(Español: [INSTALL.es.md](INSTALL.es.md))*
 
-## 0. Before you start: where the commands go
+## 0. Where to type this
 
-Everything here goes in **PowerShell**, the ordinary Windows terminal: press the **Windows** key,
-type `powershell` and press **Enter** on *Windows PowerShell*. To move to a folder use `cd` with the
-path, in quotes if it has spaces; or open the folder in File Explorer, click the address bar, type
-`powershell` over whatever is there and press **Enter**.
+Everything goes in **PowerShell**, in a **normal** window: press **Windows**, type `powershell` and press
+**Enter**. Leave that window open until the end, because sections 1 and 3 leave things in it that the later ones
+use. **Do not run it as administrator**: the certificate of section 3 is created in the store of whoever runs the
+command, and signing would not find it.
 
-**No administrator is needed** anywhere. And in one step it **breaks** things: the certificate in §5
-is created in the store of whoever runs the command, so elevated it would land in the
-administrator's store and signing would not find it. The only thing that asks for administrator is
-the Visual Studio installer.
+There is one exception, and it is marked: two lines of section 1 are typed in the MSYS2 window.
 
-**PowerShell 7 is not needed**: the one Windows ships is enough.
+The commands use one folder, `C:\melee`. If you prefer another, keep it short and **with no spaces**.
 
 ---
 
-## 1. What you need first
+## 1. What has to be there
 
-| | What for |
+| | How to know it is there |
 |---|---|
-| **MSYS2 UCRT64 with GCC** | **Essential.** The game's C uses `scalar_storage_order("big-endian")`, an extension only GCC implements |
-| **llvm-mingw** (clang and `ld.lld`) | The C++ and the link, with the MSVC ABI |
-| **Visual Studio 2022** with the **C++ UWP component** | Its `store` environment, and `makeappx`/`signtool` from the Windows SDK |
-| **The UWP bundles** | Dawn, SDL3 and `libuwp` built for UWP |
-| **Python 3** | The scripts |
-| **Your dump** of *Melee* for GameCube | The game |
-| **An Xbox in Developer Mode** and a certificate | Installing, and signing |
+| **Git** ([git-scm.com](https://git-scm.com)) | `git --version` answers |
+| **Python 3** ([python.org](https://www.python.org)), with its *py launcher*, which comes ticked | `py -3 --version` answers with 3.8 or later |
+| **Visual Studio 2022** (Community is enough) with the **C++ UWP workload**: in the Visual Studio Installer, "Windows application development", with the C++ tools for UWP ticked | `Test-Path "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs"` answers `True` |
+| **MSYS2** ([msys2.org](https://www.msys2.org)), in `C:\msys64`, which is where it installs itself | "MSYS2 UCRT64" is in the Start menu |
+| **Your own dump** of *Super Smash Bros. Melee* (USA, 1.02): `.rvz`, `.iso`, `.gcm` or `.ciso` | `melee-pc`'s own [README](https://github.com/999sian/melee-pc#readme) has its size and its hash |
+| **An Xbox Series X or Series S in Developer Mode**, with the Device Portal turned on in Dev Home | `https://<console ip>:11443` opens in a browser |
 
-### The environment variables
+You also need some 4 GB free on the PC. On the console, twice what your disc takes: it goes up in parts and the game
+joins them there.
 
-The scripts carry no machine's paths inside them:
+**In the "MSYS2 UCRT64" window** — not in PowerShell — install GCC, CMake and Ninja. If the first line closes the
+window, that is normal: open it again and go on with the second.
 
-```powershell
-$env:MELEE_SRC      = "C:\melee\melee-pc"        # the PC port's tree, already patched
-$env:MELEE_TRABAJO  = "C:\melee\trabajo"         # where objects and .libs go
-$env:MELEE_TOOLKIT  = "C:\melee\llvm-mingw\bin"  # clang and ld.lld
-$env:MELEE_MSYS     = "C:\msys64\ucrt64"          # GCC and ninja
-$env:MELEE_CERT     = "<your certificate's thumbprint>"
+```bash
+pacman -Syu
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,sqlite3,xxhash,zstd}
 ```
 
-If one is missing, the script stops saying which and what it is for. The Windows SDK and Visual
-Studio **are found**: no version is pinned.
+**And now, in PowerShell**, everything else:
+
+```powershell
+New-Item -ItemType Directory -Force C:\melee\deps, C:\melee\work | Out-Null
+cd C:\melee
+git clone https://github.com/jajdp/melee-xbox.git
+
+# clang and ld.lld: llvm-mingw 20260616 (LLVM 22.1.8)
+curl.exe -L -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-x86_64.zip
+tar -xf llvm-mingw.zip
+Rename-Item llvm-mingw-20260616-ucrt-x86_64 llvm-mingw
+
+# three libraries, as source
+curl.exe -L -o sqlite.zip https://www.sqlite.org/2026/sqlite-amalgamation-3510300.zip
+tar -xf sqlite.zip -C deps
+Rename-Item deps\sqlite-amalgamation-3510300 sqlite3
+git clone -q --depth 1 --branch v0.8.3 https://github.com/Cyan4973/xxHash.git deps\xxhash
+git clone -q --depth 1 --branch v1.5.7 https://github.com/facebook/zstd.git deps\zstd
+
+# Dawn, SDL3 and the rest, already built for UWP
+git clone -q https://github.com/XboxEmulationHub/uwp-dep.git
+git -C uwp-dep checkout -q ae39aa004ae127bd00f8262d28b401f8e4ed8728
+```
+
+⚠ That last line matters: a later `uwp-dep` carries another SDL3, and this was neither built nor tested with it.
+
+Now tell the scripts where everything is:
+
+```powershell
+$env:MELEE_SRC     = "C:\melee\melee-pc"        # the game's port for PC (section 2)
+$env:MELEE_TRABAJO = "C:\melee\work"            # where the logs and the package go
+$env:MELEE_TOOLKIT = "C:\melee\llvm-mingw\bin"  # clang and ld.lld
+$env:MELEE_MSYS    = "C:\msys64\ucrt64"         # GCC
+$env:MELEE_DEPS    = "C:\melee\deps"            # sqlite3, xxhash and zstd
+$env:MELEE_UWP_DEP = "C:\melee\uwp-dep"         # Dawn, SDL3…
+```
+
+They last as long as the window does. If one is missing or points at the wrong place, the scripts stop and say which.
+Their messages are in Spanish; section 10 says what the important ones mean.
 
 ---
 
-## 2. `melee-pc`, and its desktop build
+## 2. The PC port, the patch, and its configuration
 
 ```powershell
-git clone https://github.com/999sian/melee-pc.git C:\melee\melee-pc
+git clone -q https://github.com/999sian/melee-pc.git
+git -C melee-pc checkout -q v0.2.2-beta
+git -C melee-pc apply C:\melee\melee-xbox\patches\aurora-uwp.patch
 ```
 
-This recipe was made against **v0.2.2-beta**.
+If the last line says nothing, the patch is in. It only touches Aurora, the graphics library, which is MIT. **No file
+of `melee-pc` itself is changed.**
 
-⚠ **Build it and test it on your PC first**, with its own instructions and MSYS2. Two reasons: if it
-does not run there it will not run on the console, and above all **the recipe comes out of that
-build** — the translator reads its `compile_commands.json`, so it has to exist and be current.
+Then configure it, which downloads some 200 MB and takes a minute or two:
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+cmake -S melee-pc -B melee-pc\build-mingw -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ `
+  -DCMAKE_CXX_FLAGS="-DUSE_BCRYPT"
+```
+
+It ends with `Build files have been written to`. Nothing has been compiled, and it does not have to be: all this port
+needs out of it is `compile_commands.json`, the list of everything that gets compiled and how.
+
+It is worth trying your disc on the PC first, with the version the project itself
+[publishes](https://github.com/999sian/melee-pc/releases): if it does not run there, it will not run on the console.
 
 ---
 
-## 3. The patches
+## 3. Your certificate, and your name in the package
 
-**Aurora** (MIT), six files:
-
-```powershell
-git apply --directory=C:\melee\melee-pc patches\aurora-uwp.patch
-```
-
-If the patch does not apply cleanly — because your `melee-pc` is a different version — two of those
-changes also come as guarded scripts, which tell you what does not match instead of leaving the file
-half done:
+The console only installs signed packages, and it accepts one you sign yourself. Create the certificate **once**;
+change `Your Name` to what you like:
 
 ```powershell
-python tools\gpu_uwp.py C:\melee\melee-pc
-python tools\system_info_uwp.py C:\melee\melee-pc
+$cert = New-SelfSignedCertificate -Type Custom -Subject "CN=Your Name" -KeyUsage DigitalSignature `
+  -FriendlyName "UWP dev" -CertStoreLocation "Cert:\CurrentUser\My" `
+  -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+$env:MELEE_CERT = $cert.Thumbprint
+$env:MELEE_CERT
 ```
 
-**`melee-pc`'s two files**, by hand. They are not a patch here because that project publishes no
-license; they are three small things, explained precisely in
-[`HOW-IT-WORKS.md`](HOW-IT-WORKS.md):
+It prints the thumbprint, 40 characters. Next time, or if you already had one, there is no need to create another:
+`$env:MELEE_CERT = (Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq "CN=Your Name").Thumbprint`.
 
-- in `src/pc/file_cache.cpp`, the `#include <unistd.h>` has to become conditional (clang with the
-  MSVC ABI does not ship it, and only `sysconf` was used from it), and `S_ISDIR` and `S_ISREG` have
-  to be defined, because MSVC's `sys/stat.h` does not have them;
-- in `src/pc/updater.cpp`, the `ShellExecuteA` that opens a browser does not exist in UWP: it is
-  left out with an `#if`, and the whole updater is replaced by `src/uwp/updater_uwp.cpp` (otherwise
-  the executable ends up importing `WINHTTP.dll`, which will not load in an App Container).
+Now open `C:\melee\melee-xbox\package\Package.appxmanifest` in a text editor and change the two `CHANGE-ME` below the
+comment:
 
-All of the delta sits behind `AURORA_WINDOWS_STORE` or `MELEE_UWP`, so the same tree **still builds
-for the PC**.
+| Where | What to put |
+|---|---|
+| `Name="CHANGE-ME-Melee"` | The internal name of the package: letters, digits and dashes, no spaces |
+| `<PublisherDisplayName>` | The name people see |
+
+Leave `@VERSION@` and `@PUBLISHER@` as they are: the packer fills them in.
+
+⚠ Choose `Name` once and leave it alone, and always sign with the same certificate. That is how the console
+recognises the game, and its data folder — your disc and your saves — hangs off it.
 
 ---
 
-## 4. Building for the console
+## 4. Build
 
 ```powershell
-tools\construir-uwp.bat
+C:\melee\melee-xbox\tools\construir-uwp.bat
 ```
 
-That `.bat` enters Visual Studio's **store** environment and calls `tools\construir_uwp.py`, which
-is where the work is: it walks the desktop build's `compile_commands.json` and sends **each command
-to GCC or to clang** depending on what it is (see the README), archives one `.lib` per target, and
-links with `ld.lld`.
+It compiles 1,603 files, 1,048 with GCC and 555 with clang, and links them. It took **two minutes and a quarter** on a
+24-thread PC. It is done when it says `ENLAZA:` and the path of `melee.exe`.
 
-⚠ The link uses a **fixed base of `0x10000000`, no ASLR and no high entropy**. That is not caution:
-the game keeps disc pointers in 32-bit slots, so everything it references has to live below 4 GB.
+If you run it again, it only compiles what has changed.
 
 ---
 
-## 5. A certificate, and your identity in the manifest
+## 5. Package and sign
 
 ```powershell
-$c = New-SelfSignedCertificate -Type Custom -Subject "CN=YourName" `
-       -KeyUsage DigitalSignature -FriendlyName "UWP signing" `
-       -CertStoreLocation "Cert:\CurrentUser\My" `
-       -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
-$c.Thumbprint
+py -3 -X utf8 C:\melee\melee-xbox\tools\empaquetar_uwp.py 1.0.0.0
 ```
 
-And in `package\Package.appxmanifest`, the `CHANGE-ME`s: `Identity Name`, `Publisher` (**identical**
-to your certificate's subject), `PublisherDisplayName` and `PhoneProductId`.
+It leaves two files in `C:\melee\work\salida`: the package, `melee-xbox_1.0.0.0_x64.msix`, and
+`Microsoft.VCLibs.x64.14.00.appx`, which the console needs the first time.
+
+- The tiles come out in a plain colour. [`ASSETS.md`](ASSETS.md) says how to put your own.
+- It warns that there are no compiled shaders. That is normal the first time: section 8.
+- **Raise the version for every new package**, `1.0.0.1` and so on: the console does not swap a package for another
+  with the same number.
 
 ---
 
-## 6. Tiles, packaging and signing
+## 6. Install it on the console
 
-`package\Assets\` ships **empty on purpose**: [`ASSETS.md`](ASSETS.md) lists the names and sizes.
-
-```powershell
-python tools\empaquetar_uwp.py --version 1.0.0.0 --certificado=<your thumbprint>
-```
-
-⚠ **Bump the version for every new package**: the console will not replace a package whose version
-matches the installed one, nor change its tiles.
+1. On the console, sign in with a user. With nobody signed in, the package installs and then nothing opens.
+2. In a browser on your PC, open the **Device Portal**: `https://<console ip>:11443`, with the user and the password of
+   Dev Home. The browser warns that the certificate is not trusted: it is the console's own, so go on.
+3. **Add** → choose the `.msix` → **Next** → choose `Microsoft.VCLibs.x64.14.00.appx` → **Start**.
+4. **Open the game once and close it.** It shows its launcher, with `No disc selected`. That first time is what creates
+   its data folder.
 
 ---
 
-## 7. Installing it on the console
+## 7. The disc, in parts
 
-### Before touching anything: how the console has to be
-
-- **In Developer Mode**, with Dev Home installed.
-- **On, and with your profile signed in.** ⚠ With no user signed in the console **will not launch
-  apps**: the package installs, shows up in the list, and launching it does nothing.
-- **On the same network as your PC**, with its address at hand (Dev Home shows it). The Device
-  Portal listens on port **11443** over HTTPS and asks for the username and
-  password you set in Dev Home.
-
-Open `https://<ip>:11443`. ⚠ The browser will warn that the site's certificate is not trusted: it is
-the console's own. Go in anyway — in Edge and Chrome, **Advanced** → **Continue to … (unsafe)**; in
-Firefox, **Advanced** → **Accept the Risk and Continue**.
-
-In **My games & apps → Add**: your `.msix`, and under **Dependency** the Windows SDK's
-`Microsoft.VCLibs.x64.14.00.appx` the first time. **Certificate** is not needed.
-
----
-
-## 8. The disc, split
-
-The disc does **not** go inside the package: it is uploaded into the app's `LocalState`, which the
-first launch creates.
-
-And it has to be split. This was measured, not assumed:
+The disc does not go inside the package: it is uploaded to the app's data folder, and in parts, because the portal
+does not swallow it whole. This was tried, not assumed:
 
 | How it was uploaded | What the portal answered |
 |---|---|
-| Whole, 1.06 GiB | **500** |
-| In two 900 MiB parts | **500** again |
-| **In five 250 MiB parts** | **Fine** |
-
-The exact reason for the 500 at 900 MiB was never established; at 250 MiB it works.
+| Whole, 1.06 GiB | Error 500 |
+| In parts of 900 MiB | Error 500 |
+| **In parts of 250 MiB** | **Fine** |
 
 ```powershell
-python tools\partir_disco.py "C:\path\to\your\disc.rvz" C:\melee\parts 250
+py -3 -X utf8 C:\melee\melee-xbox\tools\partir_disco.py "C:\path\to\your\disc.rvz" C:\melee\parts
 ```
 
-Upload the parts to `LocalState` with the portal's **File explorer**: the entry point joins them on
-first boot and leaves the whole disc. The parts stay there (1.06 GiB) and can be deleted afterwards
-through the portal without affecting the game.
+It leaves `melee.rvz.parte1`, `melee.rvz.parte2` and so on. In the portal, **File explorer** → `LocalAppData` → the package
+→ `LocalState`, and upload every file in `C:\melee\parts`, as they are and without zipping them. Then open the game: it
+joins the parts, which takes a moment, and starts.
 
-The game's log ends up in `melee-salida.txt`, inside `LocalState`. On a console it is all you have.
-
----
-
-## 9. Removing it from the console
-
-⚠ **Your saves and your disc go with it**, since they live in the package's `LocalState`. Download
-them first with the **File explorer** if you want to keep them. To update without losing them, do
-not uninstall: install a package with a **higher version** on top.
+Once it runs, the parts can be deleted from the portal, one by one: only the joined disc, `melee.rvz`, is used.
 
 ---
 
-## If something goes wrong
+## 8. The shaders: why the first start is slow
 
-| Symptom | Cause |
+The game knows some 6,000 shader configurations in advance, and it prepares them in the background while you are
+already in the menus. Until it finishes, a fight can stutter now and then.
+
+**The very first time**, it has to compile them all: three and a half minutes on a Series S. Leave the game open until then,
+even without a disc, and it is done. **From then on they are saved on the console** and it takes a little over a minute: 68
+to 78 seconds on a Series S and 71.5 on a Series X. They no longer depend on the version of the console's system.
+[`HOW-IT-WORKS.md`](HOW-IT-WORKS.md) explains what is saved and what cannot be.
+
+You can also put them inside the package, already compiled, and then the first time is fast too. It is only worth it if
+you have more than one console, or if you expect to uninstall the game: what is saved goes with it.
+
+1. Open the game and leave it until `LocalState\melee.log` says `Known pipelines ready`.
+2. Close it. In the portal's **File explorer**, download `dawn_cache.db` and `dawn_cache.db-wal`, from
+   `LocalState\melee-pc`, into a folder of their own, for example `C:\melee\shaders`.
+3. Make the file that goes in the package, and package again with a higher version:
+
+```powershell
+py -3 -X utf8 C:\melee\melee-xbox\tools\semilla_dawn.py C:\melee\shaders
+py -3 -X utf8 C:\melee\melee-xbox\tools\empaquetar_uwp.py 1.0.0.1
+```
+
+Install that package on top. It is not tied to the console it came from: one taken from a Series X was used on a Series S.
+
+---
+
+## 9. Updating it, and removing it
+
+**To update**, install a package with a higher version on top, without uninstalling. The disc and your saves stay.
+
+⚠ **Uninstalling takes your saves and your disc with it**, because both live in the package's data folder. Download them
+first with the **File explorer**: the memory card is in `LocalState\melee-pc`.
+
+---
+
+## 10. When something goes wrong
+
+| What you see | What it is |
 |---|---|
-| The package installs and launching does nothing | Is a **profile signed in**? And read `melee-salida.txt` in `LocalState` |
-| `FATAL: SDL not built with haptic support` | The `input.cpp` change from the Aurora patch is missing |
-| The portal answers 500 uploading the disc | It has to be split into 250 MiB parts (§8) |
-| "There is no Memory Card in Slot A" | The `io.cpp` change is missing: that SDL's `SDL_CreateDirectory` does not create intermediate folders |
-| `_beginthreadex not supported` | The C has to be compiled with `-DSDL_BeginThreadFunction=NULL` ([`HOW-IT-WORKS.md`](HOW-IT-WORKS.md)) |
-| No button responds, only the Xbox button | The Windows.Gaming.Input hint is missing, which the entry point sets. The log says it: without it there is no `Added controller` line at all |
-| **B** closes the game | `SDL_HINT_WINRT_HANDLE_BACK_BUTTON` is missing |
-| The executable imports `WINHTTP.dll` and will not load | The updater has not been replaced with the empty one (§3) |
+| `falta la variable de entorno MELEE_…` | That variable is not set: the window was closed, or it is another one (section 1) |
+| `… apunta a algo que no es …` | That variable points at the wrong folder (section 1) |
+| `error: patch failed` | `melee-pc` is not at `v0.2.2-beta`, or it was already patched (section 2) |
+| `no existe …compile_commands.json` | The configuration of section 2 is missing, or it stopped halfway |
+| `vcvarsall x64 store no cargo el entorno` | The C++ UWP workload is not installed (section 1) |
+| `lleva todavía algún CHANGE-ME` | Your name is missing in the manifest (section 3) |
+| `falta la huella de tu certificado` | `$env:MELEE_CERT` is empty (section 3) |
+| `ese certificado no está en el almacén de tu usuario` | The certificate was created as administrator, or the thumbprint is another one (section 3) |
+| The package installs and nothing opens | Nobody is signed in on the console |
+| The portal answers 500 when uploading the disc | It has to go in parts of 250 MiB (section 7) |
+| It opens and does not find the disc | The parts are not in `LocalState` itself, or one is missing |
+| Anything else | `LocalState\melee-salida.txt` and `LocalState\melee.log` say how far it got |

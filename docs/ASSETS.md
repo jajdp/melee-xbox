@@ -1,32 +1,22 @@
-# The package tiles
+# Package tiles — five images, and they can be yours
 
 *(Español: [ASSETS.es.md](ASSETS.es.md))*
 
-The manifest names five images, and **this repository ships none of them**: the ones in the real
-package were made from the game's own artwork. You supply your own.
+This repository ships **no artwork**. The tiles on the consoles this was tested on were made from the game's own art,
+which belongs to Nintendo, so they are not here ([`../NOTICE.md`](../NOTICE.md)).
 
-| File | Size |
-|---|---|
-| `StoreLogo.png` | 50 × 50 |
-| `Square150x150Logo.png` | 150 × 150 |
-| `Square44x44Logo.png` | 44 × 44 |
-| `Wide310x150Logo.png` | 310 × 150 |
-| `SplashScreen.png` | 620 × 300 |
+You do not need any to get the game running: whichever is missing, the packer makes in a **plain colour**. To use your
+own, save them in `package\Assets\` with these names and sizes, and package again with a higher version:
 
-PNG, 32-bit with alpha. Plain colour images of the right size are enough to get a package
-installed; the packer stops if one is missing.
+| File | Size | What the console does with it |
+|---|---|---|
+| `Square150x150Logo.png` | 150 × 150 | **The tile you actually see** in My games & apps |
+| `SplashScreen.png` | 620 × 300 | **The loading screen**, the other image you really see |
+| `Square44x44Logo.png` | 44 × 44 | Small icon, in lists |
+| `StoreLogo.png` | 50 × 50 | The package's logo |
+| `Wide310x150Logo.png` | 310 × 150 | The wide tile: the manifest asks for it, the console does not draw it |
 
-> **Where to type this:** in **PowerShell**, in an **ordinary** window, from this repository's
-> folder.
-
-```powershell
-$tiles = @{ 'StoreLogo.png' = '50x50'; 'Square150x150Logo.png' = '150x150'
-            'Square44x44Logo.png' = '44x44'; 'Wide310x150Logo.png' = '310x150'
-            'SplashScreen.png' = '620x300' }
-foreach ($t in $tiles.GetEnumerator()) {
-  magick -size $t.Value xc:"#1b1b1f" (Join-Path 'package\Assets' $t.Key)
-}
-```
-
-Keep whatever art you make yours: screenshots, logos and character art from the game belong to
-their owners, and a package that carries them is a package you cannot share.
+- **Exact sizes, and PNG.** The packer stops if one is not.
+- The manifest's background is transparent, so the dashboard shows through wherever your image is transparent.
+- Keep the art yours: screenshots, logos and drawings from the game belong to their owners, and a package that carries
+  them is a package you cannot share.

@@ -16,25 +16,23 @@ Nothing here is for sale, and nothing here is monetized.
 ## What this repository does not distribute
 
 No disc image. No game data or assets. No built executable. No `.msix`. No save data or memory
-cards. No package tiles (`package/Assets/` is empty).
+cards. No package tiles (`package/Assets/` is empty). No compiled shaders.
 
 **And none of the UWP libraries**: Dawn, SDL3 and `libuwp` are other people's binaries.
 
 ## What it does contain of other people's work
 
-**Patches against Aurora.** `patches/aurora-uwp.patch` (six files) and the two scripts in `tools/`
-modify [Aurora](https://github.com/encounter/aurora), which is **MIT**, © 2022 Luke Street. MIT
+**A patch against Aurora.** `patches/aurora-uwp.patch` (eight files) modifies
+[Aurora](https://github.com/encounter/aurora), which is **MIT**, © 2022 Luke Street. MIT
 permits modified versions; this repository is released under [that same license](LICENSE), carrying
 Aurora's notice with it.
 
-**Nothing of `melee-pc`.** That project publishes no license, so **no line of it is reproduced
-here**: the port's full diff touched two of its files, and those two blocks were split out of the
-patch. What they do is *described* in `docs/HOW-IT-WORKS.md` — a `unistd.h` include that has to be
-conditional, two `stat` macros MSVC does not define, and a `ShellExecuteA` that has to go in a UWP
-build. That is a technical description, not their code.
+**Nothing of `melee-pc`.** That project publishes no license, so **no line of it is reproduced here**, and the recipe
+does not change any of its files: you clone it yourself. What two of them need in a UWP build is supplied from outside,
+with a header and a stand-in written for this. `docs/HOW-IT-WORKS.md` describes both.
 
 **The UWP layer in `src/uwp/`** is first-party: the WinRT entry point, a shim for what GCC's objects
-ask of MinGW's CRT and the "store" CRT does not have, and an empty updater.
+ask of MinGW's CRT and the "store" CRT does not have, two headers and an empty updater.
 
 **There are no screenshots here.** A screenshot of this running would be mostly Nintendo's artwork.
 
